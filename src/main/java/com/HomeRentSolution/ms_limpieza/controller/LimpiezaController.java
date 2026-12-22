@@ -22,14 +22,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 @RestController
 @RequestMapping("/api/v1/limpiezas")
-@Tag(name = "Limpiezas V1", description = "API estÃ¡ndar para la gestiÃ³n operativa del aseo")
+@Tag(name = "Limpiezas V1", description = "API estándar para la gestión operativa del aseo")
 public class LimpiezaController {
 
 
 
     private final LimpiezaService limpiezaService;
 
-    
+
 
     @Autowired
     public LimpiezaController(LimpiezaService limpiezaService) {
@@ -45,13 +45,13 @@ public class LimpiezaController {
         List<LimpiezaResponseDTO> dtos = limpiezas.stream().map(this::toResponseDTO).toList();
         return ResponseEntity.ok(dtos);
     }
-@PostMapping
+    @PostMapping
     @Operation(summary = "Agendar limpieza", description = "Agenda la limpieza asociada a una reserva y su propiedad.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Limpieza agendada",
                     content = @Content(schema = @Schema(implementation = LimpiezaResponseDTO.class),
                             examples = @ExampleObject(value = "{\"idLimpieza\":1,\"idPropiedad\":10,\"idReserva\":25,\"fechaProgramada\":\"2026-06-30T11:00:00\",\"estadoLimpieza\":\"PENDIENTE\"}"))),
-            @ApiResponse(responseCode = "400", description = "Datos de reserva invÃ¡lidos")
+            @ApiResponse(responseCode = "400", description = "Datos de reserva inválidos")
     })
     public ResponseEntity<LimpiezaResponseDTO> crearLimpieza(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
@@ -88,6 +88,17 @@ public class LimpiezaController {
         return ResponseEntity.ok(dtos);
     }
 
+    @GetMapping("/reserva/{idReserva}")
+    @Operation(summary = "Limpieza de una reserva", description = "Lista con la limpieza de la reserva, o vacía si no tiene")
+    @ApiResponse(responseCode = "200", description = "Limpieza de la reserva (0 o 1 elemento)")
+    public ResponseEntity<List<LimpiezaResponseDTO>> obtenerPorReserva(
+            @Parameter(description = "Identificador de la reserva", example = "1", required = true)
+            @PathVariable Long idReserva) {
+        List<LimpiezaResponseDTO> dtos = limpiezaService.obtenerPorReserva(idReserva).stream()
+                .map(this::toResponseDTO).toList();
+        return ResponseEntity.ok(dtos);
+    }
+
     @PutMapping("/{id}/estado")
     @Operation(summary = "Actualizar estado de limpieza")
     @ApiResponses({
@@ -116,4 +127,3 @@ public class LimpiezaController {
         return dto;
     }
 }
-

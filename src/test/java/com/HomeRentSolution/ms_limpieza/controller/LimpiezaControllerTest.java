@@ -89,6 +89,20 @@ public class LimpiezaControllerTest {
         assertEquals(EstadoLimpieza.PENDIENTE, respuesta.getBody().getEstadoLimpieza());
     }
 
+    @Test
+    void obtenerPorReserva_devuelveLaLimpiezaOListaVacia() {
+        when(limpiezaService.obtenerPorReserva(1L)).thenReturn(java.util.Optional.of(limpieza));
+        when(limpiezaService.obtenerPorReserva(9L)).thenReturn(java.util.Optional.empty());
+
+        ResponseEntity<List<LimpiezaResponseDTO>> conLimpieza = limpiezaController.obtenerPorReserva(1L);
+        ResponseEntity<List<LimpiezaResponseDTO>> sinLimpieza = limpiezaController.obtenerPorReserva(9L);
+
+        assertEquals(HttpStatus.OK, conLimpieza.getStatusCode());
+        assertEquals(1, conLimpieza.getBody().size());
+        assertEquals(1L, conLimpieza.getBody().get(0).getIdReserva());
+        assertTrue(sinLimpieza.getBody().isEmpty());
+    }
+
     // PRUEBA 3: obtener limpiezas por estado devuelve lista
     @Test
     void obtenerPorEstado_debeRetornarLista() {

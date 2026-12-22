@@ -103,7 +103,8 @@ class LimpiezaServiceAdditionalTest {
         ReservaDTO reserva = new ReservaDTO();
         reserva.setIdReserva(idReserva);
         reserva.setIdPropiedad(idPropiedad);
-        reserva.setFechaVencimiento(LocalDateTime.of(2026, 6, 30, 11, 0));
+        reserva.setFechaVencimiento(LocalDateTime.of(2026, 6, 27, 11, 0));
+        reserva.setFechaFin(LocalDateTime.of(2026, 6, 30, 11, 0));
         return reserva;
     }
 

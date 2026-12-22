@@ -53,6 +53,7 @@ public class LimpiezaServiceTest {
         reservaDTO.setIdPropiedad(2L);
         reservaDTO.setIdInquilino(3L);
         reservaDTO.setFechaVencimiento(LocalDateTime.now().plusDays(3));
+        reservaDTO.setFechaFin(LocalDateTime.of(2027, 1, 20, 11, 0)); // día de salida
 
         limpieza = new Limpieza();
         limpieza.setIdLimpieza(1L);
@@ -77,11 +78,44 @@ public class LimpiezaServiceTest {
     }
 
     @Test
+    void agendarLimpieza_seProgramaParaElDiaDeSalida() {
+        when(reservaClient.obtenerPorIdReserva(1L)).thenReturn(reservaDTO);
+        when(limpiezaRepository.save(any(Limpieza.class))).thenAnswer(invocacion -> invocacion.getArgument(0));
+
+        LimpiezaResponseDTO resultado = limpiezaService.agendarLimpieza(reservaDTO);
+
+        // la fecha de salida, no la fecha límite de pago
+        assertEquals(LocalDateTime.of(2027, 1, 20, 11, 0), resultado.getFechaProgramada());
+        assertEquals(1L, resultado.getIdReserva());
+        assertEquals(2L, resultado.getIdPropiedad());
+    }
+
+    @Test
+    void agendarLimpieza_siLaReservaYaTieneLimpieza_noCreaOtra() {
+        when(limpiezaRepository.findByIdReserva(1L)).thenReturn(Optional.of(limpieza));
+
+        LimpiezaResponseDTO resultado = limpiezaService.agendarLimpieza(reservaDTO);
+
+        assertEquals(1L, resultado.getIdLimpieza());
+        verify(limpiezaRepository, never()).save(any(Limpieza.class));
+        verifyNoInteractions(reservaClient);
+    }
+
+    @Test
+    void agendarLimpieza_sinFechaDeSalida_lanzaError() {
+        reservaDTO.setFechaFin(null);
+
+        assertThrows(IllegalArgumentException.class, () -> limpiezaService.agendarLimpieza(reservaDTO));
+        verify(limpiezaRepository, never()).save(any(Limpieza.class));
+    }
+
+    @Test
     void agendarLimpieza_debeRechazarRespuestaRemotaInvalida() {
         when(reservaClient.obtenerPorIdReserva(1L)).thenReturn(null);
 
         assertThrows(IllegalStateException.class, () -> limpiezaService.agendarLimpieza(reservaDTO));
-        verifyNoInteractions(limpiezaRepository, rabbitTemplate);
+        verify(limpiezaRepository, never()).save(any(Limpieza.class));
+        verifyNoInteractions(rabbitTemplate);
     }
 
     @Test
@@ -94,7 +128,8 @@ public class LimpiezaServiceTest {
                 () -> limpiezaService.agendarLimpieza(reservaDTO));
 
         assertTrue(error.getMessage().contains("MS-Reservas"));
-        verifyNoInteractions(limpiezaRepository, rabbitTemplate);
+        verify(limpiezaRepository, never()).save(any(Limpieza.class));
+        verifyNoInteractions(rabbitTemplate);
     }
 
     // PRUEBA 2: obtener limpieza por ID que existe
@@ -153,6 +188,32 @@ public class LimpiezaServiceTest {
         assertEquals(EstadoLimpieza.EN_PROCESO, resultado.getEstadoLimpieza());
         verify(rabbitTemplate, times(1))
                 .convertAndSend(anyString(), anyString(), any(Object.class));
+    }
+
+    @Test
+    void cambiarEstado_aCompletada_guardaLaFechaEnQueSeHizo() {
+        limpieza.setEstadoLimpieza(EstadoLimpieza.EN_PROCESO);
+        when(limpiezaRepository.findById(1L)).thenReturn(Optional.of(limpieza));
+        when(limpiezaRepository.save(any(Limpieza.class))).thenReturn(limpieza);
+
+        Limpieza resultado = limpiezaService.cambiarEstado(1L, EstadoLimpieza.COMPLETADA);
+
+        assertEquals(EstadoLimpieza.COMPLETADA, resultado.getEstadoLimpieza());
+        assertNotNull(resultado.getFechaRealizada());
+    }
+
+    @Test
+    void cambiarEstado_sinRabbitMQ_igualGuardaElEstado() {
+        when(limpiezaRepository.findById(1L)).thenReturn(Optional.of(limpieza));
+        when(limpiezaRepository.save(any(Limpieza.class))).thenReturn(limpieza);
+        doThrow(new RuntimeException("RabbitMQ no disponible"))
+                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class));
+
+        Limpieza resultado = limpiezaService.cambiarEstado(1L, EstadoLimpieza.CANCELADA_POR_PERSONAL);
+
+        assertEquals(EstadoLimpieza.CANCELADA_POR_PERSONAL, resultado.getEstadoLimpieza());
+        assertEquals("Cancelada por el personal", resultado.getMotivo());
+        verify(limpiezaRepository).save(limpieza);
     }
 
     // PRUEBA 7: cambiar estado — transición inválida lanza excepción

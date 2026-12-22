@@ -14,7 +14,9 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
@@ -24,7 +26,6 @@ public class LimpiezaService {
     private final LimpiezaRepository limpiezaRepository;
     private final RabbitTemplate rabbitTemplate;
     private final ReservaClient reservaClient;
-
 
     @Autowired
     public LimpiezaService(LimpiezaRepository limpiezaRepository, RabbitTemplate rabbitTemplate, ReservaClient reservaClient) {
@@ -49,22 +50,48 @@ public class LimpiezaService {
         return limpiezaRepository.findAll();
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Limpieza> obtenerPorReserva(Long idReserva) {
+        return limpiezaRepository.findByIdReserva(idReserva);
+    }
+
+    // Agenda la limpieza para el día de salida de la reserva.
+    // Es idempotente: si el mismo aviso llega dos veces (evento repetido, o evento y respaldo por Feign),
+    // devuelve la limpieza que ya existe en vez de crear otra.
     @Transactional
     public LimpiezaResponseDTO agendarLimpieza(ReservaDTO request) {
+        Optional<Limpieza> existente = limpiezaRepository.findByIdReserva(request.getIdReserva());
+        if (existente.isPresent()) {
+            log.info("La reserva ID {} ya tenía su limpieza agendada (ID {})",
+                    request.getIdReserva(), existente.get().getIdLimpieza());
+            return toResponse(existente.get());
+        }
+        if (request.getFechaFin() == null) {
+            throw new IllegalArgumentException("La reserva " + request.getIdReserva() + " no trae su fecha de salida (fechaFin)");
+        }
+
         validarReservaRemota(request);
 
         Limpieza nuevaLimpieza = new Limpieza();
         nuevaLimpieza.setIdReserva(request.getIdReserva());
         nuevaLimpieza.setIdPropiedad(request.getIdPropiedad());
-        nuevaLimpieza.setFechaProgramada(request.getFechaVencimiento());
+        nuevaLimpieza.setFechaProgramada(request.getFechaFin());
         nuevaLimpieza.setEstadoLimpieza(EstadoLimpieza.PENDIENTE);
 
         Limpieza entidadGuardada = limpiezaRepository.save(nuevaLimpieza);
-        log.info("Limpieza agendada para propiedad ID: {}", request.getIdPropiedad());
+        log.info("Limpieza agendada para propiedad ID: {} el {}", request.getIdPropiedad(), request.getFechaFin());
+        return toResponse(entidadGuardada);
+    }
 
+    private LimpiezaResponseDTO toResponse(Limpieza limpieza) {
         LimpiezaResponseDTO response = new LimpiezaResponseDTO();
-        response.setIdLimpieza(entidadGuardada.getIdLimpieza());
-        response.setEstadoLimpieza(entidadGuardada.getEstadoLimpieza());
+        response.setIdLimpieza(limpieza.getIdLimpieza());
+        response.setIdReserva(limpieza.getIdReserva());
+        response.setIdPropiedad(limpieza.getIdPropiedad());
+        response.setFechaProgramada(limpieza.getFechaProgramada());
+        response.setFechaRealizada(limpieza.getFechaRealizada());
+        response.setEstadoLimpieza(limpieza.getEstadoLimpieza());
+        response.setObservaciones(limpieza.getMotivo());
         return response;
     }
 
@@ -93,12 +120,24 @@ public class LimpiezaService {
         }
 
         limpieza.setEstadoLimpieza(nuevoEstado);
+        if (nuevoEstado == EstadoLimpieza.COMPLETADA) {
+            limpieza.setFechaRealizada(LocalDateTime.now());
+        }
+        if (nuevoEstado == EstadoLimpieza.CANCELADA_POR_PERSONAL) {
+            limpieza.setMotivo("Cancelada por el personal");
+        }
         Limpieza guardada = limpiezaRepository.save(limpieza);
 
-        rabbitTemplate.convertAndSend(AppConfig.LIMPIEZAS_EXCHANGE,
-                AppConfig.ROUTING_ESTADO_CAMBIADO, guardada);
-        log.info("[RabbitMQ] Evento enviado. Limpieza ID {} cambió a {}",
-                idLimpieza, nuevoEstado);
+        try {
+            rabbitTemplate.convertAndSend(AppConfig.LIMPIEZAS_EXCHANGE,
+                    AppConfig.ROUTING_ESTADO_CAMBIADO, guardada);
+            log.info("[RabbitMQ] Evento enviado. Limpieza ID {} cambió a {}",
+                    idLimpieza, nuevoEstado);
+        } catch (Exception ex) {
+            // El cambio de estado ya quedó guardado: si RabbitMQ no está, solo se registra
+            log.warn("[RabbitMQ] No se pudo publicar el cambio de estado de la limpieza ID {}. Motivo: {}",
+                    idLimpieza, ex.getMessage());
+        }
         return guardada;
     }
 
@@ -141,4 +180,3 @@ public class LimpiezaService {
                 EstadoLimpieza.CANCELADA_POR_PERSONAL, observaciones);
     }
 }
-

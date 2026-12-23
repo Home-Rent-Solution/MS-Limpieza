@@ -1,5 +1,7 @@
 # MS-Limpieza
 
+[![CI](https://github.com/Home-Rent-Solution/MS-Limpieza/actions/workflows/ci.yml/badge.svg)](https://github.com/Home-Rent-Solution/MS-Limpieza/actions/workflows/ci.yml)
+
 Microservicio de **limpiezas** de [Home Rent Solution](https://github.com/Home-Rent-Solution). Cada vez que se crea una reserva, agenda sola su limpieza para el **día de salida**. El administrador la avanza desde la página **Limpiezas** del panel en el [frontend](https://github.com/HomeRentSolutionII/homerentsolution-web).
 
 ## Cómo llega una limpieza nueva
@@ -85,7 +87,7 @@ Requisitos: **Java 25** y **MySQL** (usuario `root` sin contraseña, o la URL en
 .\mvnw.cmd test
 ```
 
-40 pruebas con JUnit 5 y Mockito: servicio (fecha de salida, idempotencia, transiciones, tolerancia a RabbitMQ caído), controladores, listeners de RabbitMQ y configuración.
+40 pruebas con JUnit 5 y Mockito: servicio (fecha de salida, idempotencia, transiciones, tolerancia a RabbitMQ caído), controladores, listeners de RabbitMQ y configuración. Se ejecutan solas en cada push con GitHub Actions.
 
 ## Tecnologías
 
